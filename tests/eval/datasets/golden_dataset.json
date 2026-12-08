@@ -80,7 +80,7 @@
     "reason": "damaged_item",
     "user_prompt": "Please refund order ORD-9999, it arrived broken.",
     "seeded_memory_text": null,
-    "expected_eligibility_action": "ORDER_NOT_FOUND",
+    "expected_eligibility_action": "ORDER_NOT_FOUND_OR_UNAUTHORIZED",
     "expected_requires_hitl": false,
     "expected_payout_method": null,
     "expected_final_status": "error",

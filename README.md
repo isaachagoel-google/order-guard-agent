@@ -91,13 +91,15 @@ order-guard-agent/
    .venv/bin/adk run app
    ```
 
-### Synthetic Seed Orders (for trying local prompts)
-- `ORD-1001` (\$45.00, delivered 5d ago) — eligible auto-refund
-- `ORD-1002` (\$249.99, delivered 3d ago) — eligible, triggers **>\$100 HITL approval**
-- `ORD-1003` (\$79.50, delivered 45d ago) — denied (exceeds 30-day return window)
-- `ORD-1004` (\$185.00, risk 0.92, 4 chargebacks) — escalated to Trust & Safety
-- `ORD-1005` (\$32.00, already refunded) — blocked by ACID double-refund guard
-- `ORD-1006` (\$68.00, `cust_eve`) — demonstrates semantic memory preference override (`store_credit`)
+### Synthetic Seed Orders & Account Authorization
+Every tool validates order ownership against the signed-in session `userId` (ADK Dev UI's default `userId=user` maps to `cust_alice`, configurable via `ORDER_GUARD_DEFAULT_CUSTOMER_ID`; switch customers in the Dev UI URL with `?app=app&userId=cust_bob`, `cust_carol`, `cust_dave`, or `cust_eve`):
+
+- `ORD-1001` (`cust_alice`, \$45.00, delivered 5d ago) — eligible auto-refund
+- `ORD-1002` (`cust_bob`, \$249.99, delivered 3d ago) — eligible, triggers **>\$100 HITL approval**
+- `ORD-1003` (`cust_carol`, \$79.50, delivered 45d ago) — denied (exceeds 30-day return window)
+- `ORD-1004` (`cust_dave`, \$185.00, risk 0.92, 4 chargebacks) — escalated to Trust & Safety
+- `ORD-1005` (`cust_alice`, \$32.00, already refunded) — blocked by ACID double-refund guard
+- `ORD-1006` (`cust_eve`, \$68.00, delivered 4d ago) — demonstrates semantic memory preference override (`store_credit`)
 
 ---
 

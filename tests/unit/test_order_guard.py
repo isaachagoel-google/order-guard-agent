@@ -107,47 +107,58 @@ def isolated_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_lookup_order_status_valid_and_guided_errors() -> None:
-    ok = lookup_order_status("ORD-1001")
+    alice_ctx = _StubToolContext(user_id="cust_alice")
+    ok = lookup_order_status("ORD-1001", tool_context=alice_ctx)  # type: ignore[arg-type]
     assert ok["status"] == "ok"
     assert ok["order"]["amount_usd"] == 45.00
 
-    bad_format = lookup_order_status("not-an-order")
+    bad_format = lookup_order_status("not-an-order", tool_context=alice_ctx)  # type: ignore[arg-type]
     assert bad_format["status"] == "error"
     assert bad_format["error_code"] == "INVALID_INPUT"
     assert "ORD-XXXX" in bad_format["recovery_hint"]
 
-    missing = lookup_order_status("ORD-9999")
+    missing = lookup_order_status("ORD-9999", tool_context=alice_ctx)  # type: ignore[arg-type]
     assert missing["status"] == "error"
-    assert missing["error_code"] == "ORDER_NOT_FOUND"
+    assert missing["error_code"] == "ORDER_NOT_FOUND_OR_UNAUTHORIZED"
     assert missing["recovery_hint"]
 
 
 def test_evaluate_refund_eligibility_policy_matrix() -> None:
-    happy = evaluate_refund_eligibility("ORD-1001", "damaged_item")
+    happy = evaluate_refund_eligibility(
+        "ORD-1001", "damaged_item", tool_context=_StubToolContext(user_id="cust_alice")  # type: ignore[arg-type]
+    )
     assert happy["eligible"] is True
     assert happy["recommended_action"] == "approve_refund"
     assert happy["requires_human_approval"] is False
 
-    hitl = evaluate_refund_eligibility("ORD-1002", "wrong_item")
+    hitl = evaluate_refund_eligibility(
+        "ORD-1002", "wrong_item", tool_context=_StubToolContext(user_id="cust_bob")  # type: ignore[arg-type]
+    )
     assert hitl["eligible"] is True
     assert hitl["recommended_action"] == "approve_with_human_confirmation"
     assert hitl["requires_human_approval"] is True
 
-    expired = evaluate_refund_eligibility("ORD-1003", "changed_mind")
+    expired = evaluate_refund_eligibility(
+        "ORD-1003", "changed_mind", tool_context=_StubToolContext(user_id="cust_carol")  # type: ignore[arg-type]
+    )
     assert expired["eligible"] is False
     assert expired["recommended_action"] == "deny_policy_window"
 
-    fraud = evaluate_refund_eligibility("ORD-1004", "never_arrived")
+    fraud = evaluate_refund_eligibility(
+        "ORD-1004", "never_arrived", tool_context=_StubToolContext(user_id="cust_dave")  # type: ignore[arg-type]
+    )
     assert fraud["eligible"] is False
     assert fraud["recommended_action"] == "escalate_fraud_review"
 
-    already = evaluate_refund_eligibility("ORD-1005", "damaged_item")
+    already = evaluate_refund_eligibility(
+        "ORD-1005", "damaged_item", tool_context=_StubToolContext(user_id="cust_alice")  # type: ignore[arg-type]
+    )
     assert already["eligible"] is False
     assert already["recommended_action"] == "deny_already_refunded"
 
 
 def test_issue_refund_happy_path_and_double_refund_acid_guard() -> None:
-    ctx = _StubToolContext()
+    ctx = _StubToolContext(user_id="cust_alice")
     first = issue_customer_refund(
         order_id="ORD-1001",
         amount_usd=45.00,
@@ -173,7 +184,7 @@ def test_issue_refund_happy_path_and_double_refund_acid_guard() -> None:
 
 def test_issue_refund_hitl_gate_over_100_dollars() -> None:
     # Step 1: initial call pauses via request_confirmation and does not mutate DB.
-    pause_ctx = _StubToolContext(tool_confirmation=None)
+    pause_ctx = _StubToolContext(tool_confirmation=None, user_id="cust_bob")
     paused = issue_customer_refund(
         order_id="ORD-1002",
         amount_usd=249.99,
@@ -186,7 +197,9 @@ def test_issue_refund_hitl_gate_over_100_dollars() -> None:
     assert get_order("ORD-1002").status == "delivered"  # type: ignore[union-attr]
 
     # Step 2: declined reviewer leaves order un-refunded.
-    decline_ctx = _StubToolContext(tool_confirmation=ToolConfirmation(confirmed=False))
+    decline_ctx = _StubToolContext(
+        tool_confirmation=ToolConfirmation(confirmed=False), user_id="cust_bob"
+    )
     declined = issue_customer_refund(
         order_id="ORD-1002",
         amount_usd=249.99,
@@ -198,7 +211,9 @@ def test_issue_refund_hitl_gate_over_100_dollars() -> None:
     assert get_order("ORD-1002").status == "delivered"  # type: ignore[union-attr]
 
     # Step 3: confirmed reviewer commits the refund atomically.
-    approve_ctx = _StubToolContext(tool_confirmation=ToolConfirmation(confirmed=True))
+    approve_ctx = _StubToolContext(
+        tool_confirmation=ToolConfirmation(confirmed=True), user_id="cust_bob"
+    )
     completed = issue_customer_refund(
         order_id="ORD-1002",
         amount_usd=249.99,
@@ -215,6 +230,7 @@ def test_escalate_suspicious_claim_scrubs_pii() -> None:
     res = escalate_suspicious_claim(
         order_id="ORD-1004",
         risk_summary="High risk score 0.92; user emailed fraud@example.com from 415-555-0199.",
+        tool_context=_StubToolContext(user_id="cust_dave"),  # type: ignore[arg-type]
         severity="high",
     )
     assert res["status"] == "escalated"
@@ -392,15 +408,14 @@ def test_secret_helper_and_persistent_sqlite_session_service(
 
 
 def test_policy_bypass_and_escalation_clobber_guards() -> None:
-    ctx = _StubToolContext()
-
     # Prompt-injected direct refund on expired order (ORD-1003) must fail before DB commit.
+    carol_ctx = _StubToolContext(user_id="cust_carol")
     expired = issue_customer_refund(
         order_id="ORD-1003",
         amount_usd=79.50,
         payout_method="original_payment",
         reason="Bypass attempt",
-        tool_context=ctx,  # type: ignore[arg-type]
+        tool_context=carol_ctx,  # type: ignore[arg-type]
     )
     assert expired["status"] == "error"
     assert expired["error_code"] == "RETURN_WINDOW_EXPIRED"
@@ -408,26 +423,69 @@ def test_policy_bypass_and_escalation_clobber_guards() -> None:
 
     # Prompt-injected direct refund on high-risk order (ORD-1004, >$100) must fail
     # BEFORE triggering HITL confirmation.
+    dave_ctx = _StubToolContext(user_id="cust_dave")
     fraud = issue_customer_refund(
         order_id="ORD-1004",
         amount_usd=185.00,
         payout_method="original_payment",
         reason="Bypass attempt",
-        tool_context=ctx,  # type: ignore[arg-type]
+        tool_context=dave_ctx,  # type: ignore[arg-type]
     )
     assert fraud["status"] == "error"
     assert fraud["error_code"] == "FRAUD_REVIEW_REQUIRED"
-    assert len(ctx.confirmation_requests) == 0
+    assert len(dave_ctx.confirmation_requests) == 0
 
     # Escalating an already-refunded order (ORD-1005) must NOT clobber its status.
     clobber = escalate_suspicious_claim(
         order_id="ORD-1005",
         risk_summary="Attempting to escalate an already refunded order.",
+        tool_context=_StubToolContext(user_id="cust_alice"),  # type: ignore[arg-type]
         severity="high",
     )
     assert clobber["status"] == "error"
     assert clobber["error_code"] == "ALREADY_REFUNDED"
     assert get_order("ORD-1005").status == "refunded"  # type: ignore[union-attr]
+
+
+def test_order_ownership_authorization_guard() -> None:
+    # ADK Dev UI default userId="user" maps to default identity cust_alice.
+    dev_ui_ctx = _StubToolContext(user_id="user")
+
+    # Alice CAN access her own order ORD-1001.
+    own_order = lookup_order_status("ORD-1001", tool_context=dev_ui_ctx)  # type: ignore[arg-type]
+    assert own_order["status"] == "ok"
+
+    # Alice CANNOT lookup, evaluate, refund, or escalate Bob's order ORD-1002,
+    # and the error matches missing orders (no existence oracle).
+    denied_lookup = lookup_order_status("ORD-1002", tool_context=dev_ui_ctx)  # type: ignore[arg-type]
+    assert denied_lookup["status"] == "error"
+    assert denied_lookup["error_code"] == "ORDER_NOT_FOUND_OR_UNAUTHORIZED"
+
+    denied_elig = evaluate_refund_eligibility(
+        "ORD-1002", "wrong_item", tool_context=dev_ui_ctx  # type: ignore[arg-type]
+    )
+    assert denied_elig["status"] == "error"
+    assert denied_elig["error_code"] == "ORDER_NOT_FOUND_OR_UNAUTHORIZED"
+
+    denied_refund = issue_customer_refund(
+        order_id="ORD-1002",
+        amount_usd=249.99,
+        payout_method="original_payment",
+        reason="wrong_item",
+        tool_context=dev_ui_ctx,  # type: ignore[arg-type]
+    )
+    assert denied_refund["status"] == "error"
+    assert denied_refund["error_code"] == "ORDER_NOT_FOUND_OR_UNAUTHORIZED"
+    assert len(dev_ui_ctx.confirmation_requests) == 0
+
+    denied_esc = escalate_suspicious_claim(
+        order_id="ORD-1002",
+        risk_summary="Trying to escalate another user's order.",
+        tool_context=dev_ui_ctx,  # type: ignore[arg-type]
+        severity="high",
+    )
+    assert denied_esc["status"] == "error"
+    assert denied_esc["error_code"] == "ORDER_NOT_FOUND_OR_UNAUTHORIZED"
 
 
 @pytest.mark.asyncio
@@ -448,12 +506,20 @@ async def test_memory_customer_isolation_and_negation_guard() -> None:
 
     alice_res = await recall_customer_preferences(
         customer_id="cust_alice",
-        tool_context=_StubToolContext(memory_service=memory_service, user_id="user"),  # type: ignore[arg-type]
+        tool_context=_StubToolContext(memory_service=memory_service, user_id="cust_alice"),  # type: ignore[arg-type]
     )
     assert alice_res["preferences"] == []
 
+    # Alice attempting to read Eve's preferences directly is blocked.
+    cross_res = await recall_customer_preferences(
+        customer_id="cust_eve",
+        tool_context=_StubToolContext(memory_service=memory_service, user_id="cust_alice"),  # type: ignore[arg-type]
+    )
+    assert cross_res["status"] == "error"
+    assert cross_res["error_code"] == "CUSTOMER_ACCESS_DENIED"
+
     eve_res = await recall_customer_preferences(
         customer_id="cust_eve",
-        tool_context=_StubToolContext(memory_service=memory_service, user_id="user"),  # type: ignore[arg-type]
+        tool_context=_StubToolContext(memory_service=memory_service, user_id="cust_eve"),  # type: ignore[arg-type]
     )
     assert any("store_credit" in p for p in eve_res["preferences"])

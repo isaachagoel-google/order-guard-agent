@@ -98,11 +98,16 @@ async def test_golden_dataset_trajectory_schema_and_memory(
         assert task is not None
         await task
 
+    eval_ctx = _EvalToolContext(
+        memory_service=memory_service,
+        user_id=case["customer_id"],
+    )
+
     trajectory: list[str] = []
 
     # 1. Lookup order
     trajectory.append("lookup_order_status")
-    order_res = lookup_order_status(case["order_id"])
+    order_res = lookup_order_status(case["order_id"], tool_context=eval_ctx)  # type: ignore[arg-type]
     if case["expected_final_status"] == "error":
         parsed_err = ToolError(**order_res)
         assert parsed_err.error_code == case["expected_eligibility_action"]
@@ -114,7 +119,9 @@ async def test_golden_dataset_trajectory_schema_and_memory(
 
     # 2. Deterministic eligibility check
     trajectory.append("evaluate_refund_eligibility")
-    elig_res = evaluate_refund_eligibility(case["order_id"], case["reason"])
+    elig_res = evaluate_refund_eligibility(
+        case["order_id"], case["reason"], tool_context=eval_ctx  # type: ignore[arg-type]
+    )
     parsed_elig = EvaluateEligibilityOutput(**elig_res)
     assert parsed_elig.recommended_action == case["expected_eligibility_action"]
     assert parsed_elig.requires_human_approval is case["expected_requires_hitl"]
@@ -128,6 +135,7 @@ async def test_golden_dataset_trajectory_schema_and_memory(
         esc_res = escalate_suspicious_claim(
             order_id=case["order_id"],
             risk_summary="High risk score and multiple prior chargebacks flagged by triage.",
+            tool_context=eval_ctx,  # type: ignore[arg-type]
             severity="high",
         )
         parsed_esc = EscalateClaimOutput(**esc_res)
@@ -137,10 +145,6 @@ async def test_golden_dataset_trajectory_schema_and_memory(
 
     # 3. Semantic memory recall for preference override
     trajectory.append("recall_customer_preferences")
-    eval_ctx = _EvalToolContext(
-        memory_service=memory_service,
-        user_id=case["customer_id"],
-    )
     pref_res = await recall_customer_preferences(
         customer_id=case["customer_id"],
         tool_context=eval_ctx,  # type: ignore[arg-type]

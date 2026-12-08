@@ -41,7 +41,7 @@ from app.database import (
     record_refund,
 )
 from app.memory import search_customer_preferences
-from app.observability import redact_pii
+from app.observability import normalize_customer_id, redact_pii
 from app.schemas import (
     EscalateClaimInput,
     EscalateClaimOutput,
@@ -51,12 +51,51 @@ from app.schemas import (
     IssueRefundOutput,
     LookupOrderInput,
     LookupOrderOutput,
+    OrderRecord,
     RecallPreferencesInput,
     RecallPreferencesOutput,
     ToolError,
 )
 
 HUMAN_APPROVAL_THRESHOLD_USD = 100.00
+
+
+def resolve_authenticated_customer_id(tool_context: ToolContext) -> str:
+    """Resolve the authenticated synthetic customer ID from ADK session context.
+
+    Fail-closed: always resolves to a concrete `cust_*` identity using the same
+    `normalize_customer_id` helper as `OrderGuardObservabilityPlugin`.
+    """
+    invocation_ctx = getattr(tool_context, "_invocation_context", None)
+    session = getattr(invocation_ctx, "session", None)
+    raw_user_id = getattr(session, "user_id", None) or getattr(
+        tool_context, "_user_id", None
+    )
+    return normalize_customer_id(raw_user_id)
+
+
+def _order_unavailable_error(order_id: str) -> dict[str, Any]:
+    """Non-enumerating error for missing or unowned orders (prevents existence oracle)."""
+    return ToolError(
+        error_code="ORDER_NOT_FOUND_OR_UNAUTHORIZED",
+        message=f"Order '{order_id}' was not found for your signed-in account.",
+        recovery_hint=(
+            "Ask the customer to verify the Order ID and confirm they are signed in "
+            "to the account that placed the order. Do not reveal whether the order "
+            "exists on another account."
+        ),
+    ).model_dump()
+
+
+def _check_order_ownership(
+    order: OrderRecord,
+    tool_context: ToolContext,
+) -> dict[str, Any] | None:
+    """Fail-closed check ensuring the signed-in customer owns the target order."""
+    authenticated = resolve_authenticated_customer_id(tool_context)
+    if order.customer_id != authenticated:
+        return _order_unavailable_error(order.order_id)
+    return None
 
 
 def _validation_error_response(exc: ValidationError, hint: str) -> dict[str, Any]:
@@ -73,7 +112,7 @@ def _validation_error_response(exc: ValidationError, hint: str) -> dict[str, Any
 
 def lookup_order_status(
     order_id: str,
-    tool_context: ToolContext | None = None,
+    tool_context: ToolContext,
 ) -> dict[str, Any]:
     """Look up an order's authoritative state in the synthetic ACID SQLite ledger.
 
@@ -99,22 +138,22 @@ def lookup_order_status(
 
     order = get_order(validated.order_id)
     if order is None:
-        return ToolError(
-            error_code="ORDER_NOT_FOUND",
-            message=f"No order found with ID '{validated.order_id}'.",
-            recovery_hint=(
-                "Double-check the order ID with the customer; valid synthetic IDs "
-                "use the ORD-1001 through ORD-1006 range."
-            ),
-        ).model_dump()
+        return _order_unavailable_error(validated.order_id)
 
-    if tool_context is not None and getattr(tool_context, "state", None) is not None:
+    if denied := _check_order_ownership(order, tool_context):
+        return denied
+
+    if getattr(tool_context, "state", None) is not None:
         tool_context.state["active_customer_id"] = order.customer_id
 
     return LookupOrderOutput(order=order).model_dump()
 
 
-def evaluate_refund_eligibility(order_id: str, reason: str) -> dict[str, Any]:
+def evaluate_refund_eligibility(
+    order_id: str,
+    reason: str,
+    tool_context: ToolContext,
+) -> dict[str, Any]:
     """Deterministically evaluate refund policy eligibility for a given order.
 
     Applies OrderGuard's deterministic policy rules:
@@ -149,11 +188,10 @@ def evaluate_refund_eligibility(order_id: str, reason: str) -> dict[str, Any]:
 
     order = get_order(validated.order_id)
     if order is None:
-        return ToolError(
-            error_code="ORDER_NOT_FOUND",
-            message=f"Cannot evaluate eligibility: order '{validated.order_id}' does not exist.",
-            recovery_hint="Call lookup_order_status with a verified order ID first.",
-        ).model_dump()
+        return _order_unavailable_error(validated.order_id)
+
+    if denied := _check_order_ownership(order, tool_context):
+        return denied
 
     notes: list[str] = []
 
@@ -280,11 +318,10 @@ def issue_customer_refund(
 
     order = get_order(validated.order_id)
     if order is None:
-        return ToolError(
-            error_code="ORDER_NOT_FOUND",
-            message=f"Order '{validated.order_id}' was not found.",
-            recovery_hint="Verify the order ID with lookup_order_status before issuing a refund.",
-        ).model_dump()
+        return _order_unavailable_error(validated.order_id)
+
+    if denied := _check_order_ownership(order, tool_context):
+        return denied
 
     if order.status == "refunded":
         return ToolError(
@@ -409,6 +446,7 @@ def issue_customer_refund(
 def escalate_suspicious_claim(
     order_id: str,
     risk_summary: str,
+    tool_context: ToolContext,
     severity: str = "high",
 ) -> dict[str, Any]:
     """Escalate a high-risk or policy-anomalous refund claim to Trust & Safety.
@@ -420,6 +458,7 @@ def escalate_suspicious_claim(
         order_id: Order identifier in format `ORD-XXXX`.
         risk_summary: Concise, PII-free summary of the risk indicators.
         severity: Escalation priority: `medium`, `high`, or `critical`.
+        tool_context: Optional ADK `ToolContext` for ownership authorization.
 
     Returns:
         A dict matching `EscalateClaimOutput` with the ticket ID, or `ToolError`
@@ -436,6 +475,12 @@ def escalate_suspicious_claim(
             exc,
             "Provide a valid order_id (ORD-XXXX), risk_summary (>=10 chars), and severity (medium/high/critical).",
         )
+
+    order = get_order(validated.order_id)
+    if order is None:
+        return _order_unavailable_error(validated.order_id)
+    if denied := _check_order_ownership(order, tool_context):
+        return denied
 
     ticket_id, err = record_escalation(
         order_id=validated.order_id,
@@ -491,6 +536,17 @@ async def recall_customer_preferences(
             exc,
             "Pass a non-empty customer_id (e.g. cust_eve) and search query.",
         )
+
+    authenticated = resolve_authenticated_customer_id(tool_context)
+    if authenticated is not None and validated.customer_id != authenticated:
+        return ToolError(
+            error_code="CUSTOMER_ACCESS_DENIED",
+            message=(
+                f"Cannot recall preferences for '{validated.customer_id}' while "
+                f"authenticated as '{authenticated}'."
+            ),
+            recovery_hint="Only recall preferences for the signed-in customer account.",
+        ).model_dump()
 
     preferences: list[str] = []
     note = "No prior semantic preferences found for this customer."

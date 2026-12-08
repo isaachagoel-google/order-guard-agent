@@ -82,6 +82,9 @@ Core Rules:
      `issue_customer_refund` (which triggers `request_confirmation`).
 3. PRIVACY: Never echo raw emails, phone numbers, credit card numbers, or SSNs.
 4. ERROR RECOVERY: If a tool returns `status: "error"`, follow its `recovery_hint` cleanly.
+5. AUTHORIZATION: Only access or act on orders owned by the signed-in customer. If a tool
+   returns `ORDER_NOT_FOUND_OR_UNAUTHORIZED`, politely ask the customer to verify their
+   Order ID and signed-in account without confirming whether the order exists elsewhere.
 ===============================
 """.strip()
 

@@ -91,6 +91,22 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
+DEFAULT_CUSTOMER_ID = "cust_alice"
+
+
+def normalize_customer_id(raw_user_id: str | None) -> str:
+    """Resolve a session user_id to a canonical synthetic customer ID.
+
+    Explicit synthetic IDs (`cust_*`) are preserved; generic IDs (such as ADK
+    Dev UI's default `"user"`) map to `ORDER_GUARD_DEFAULT_CUSTOMER_ID` (`cust_alice`).
+    """
+    if raw_user_id:
+        cleaned = str(raw_user_id).strip()
+        if cleaned.startswith("cust_"):
+            return cleaned
+    return os.environ.get("ORDER_GUARD_DEFAULT_CUSTOMER_ID", DEFAULT_CUSTOMER_ID)
+
+
 def get_logger(name: str = "order_guard") -> logging.Logger:
     """Return a logger configured with structured JSON output."""
     logger = logging.getLogger(name)
@@ -374,15 +390,16 @@ class OrderGuardObservabilityPlugin(BasePlugin):
         memory_service = getattr(invocation_ctx, "memory_service", None)
         session = getattr(invocation_ctx, "session", None)
         if memory_service and session:
-            # Prefer the resolved synthetic customer_id so preferences never leak
-            # across customers sharing the Dev UI's default userId="user".
-            target_user_id = (
-                state.get("active_customer_id") if state is not None else None
-            ) or session.user_id
+            # Resolve using the same canonical customer identity helper as tools.py
+            # so Dev UI's default userId="user" maps consistently to cust_alice.
+            target_user_id = normalize_customer_id(
+                (state.get("active_customer_id") if state is not None else None)
+                or session.user_id
+            )
             task = consolidate_preferences_async(
                 memory_service,
                 app_name=session.app_name,
-                user_id=str(target_user_id),
+                user_id=target_user_id,
                 raw_text=raw_text,
             )
             if task is not None and invocation_id and state is not None:

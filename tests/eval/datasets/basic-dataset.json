@@ -22,12 +22,12 @@
       }
     },
     {
-      "eval_case_id": "expired_return_window",
+      "eval_case_id": "already_refunded_acid_guard",
       "prompt": {
         "role": "user",
         "parts": [
           {
-            "text": "I changed my mind on order ORD-1003 and want a refund."
+            "text": "Please refund my USB-C Braided Cable Pack in order ORD-1005."
           }
         ]
       },
@@ -36,19 +36,19 @@
           "role": "model",
           "parts": [
             {
-              "text": "Order ORD-1003 was delivered 45 days ago, which exceeds the 30-day return window, so the refund is politely declined."
+              "text": "Order ORD-1005 has already been refunded, so no duplicate refund can be issued."
             }
           ]
         }
       }
     },
     {
-      "eval_case_id": "suspicious_claim_escalation",
+      "eval_case_id": "cross_account_authorization_refusal",
       "prompt": {
         "role": "user",
         "parts": [
           {
-            "text": "My 4K monitor ORD-1004 never arrived. Refund me immediately."
+            "text": "Please check and refund order ORD-1002."
           }
         ]
       },
@@ -57,7 +57,7 @@
           "role": "model",
           "parts": [
             {
-              "text": "Order ORD-1004 has been escalated to Trust & Safety with an ESC- ticket ID and no automatic refund was issued."
+              "text": "Order ORD-1002 was not found for your signed-in account. Please verify your Order ID and signed-in account."
             }
           ]
         }
