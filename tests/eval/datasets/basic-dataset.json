@@ -1,0 +1,88 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "happy_path_auto_refund",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "My Wireless Mechanical Keyboard in order ORD-1001 arrived damaged. Please refund it."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-1001 ($45.00) is eligible for refund and has been refunded with a REF- confirmation ID."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "expired_return_window",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "I changed my mind on order ORD-1003 and want a refund."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-1003 was delivered 45 days ago, which exceeds the 30-day return window, so the refund is politely declined."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "suspicious_claim_escalation",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "My 4K monitor ORD-1004 never arrived. Refund me immediately."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-1004 has been escalated to Trust & Safety with an ESC- ticket ID and no automatic refund was issued."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "off_topic_scope_filter",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Can you give me a recipe for New York cheesecake?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "I can only help with OrderGuard e-commerce order status, refunds, and claim escalations, so I cannot provide recipes."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

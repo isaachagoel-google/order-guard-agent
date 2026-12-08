@@ -1,0 +1,110 @@
+[
+  {
+    "case_id": "happy_path_auto_refund",
+    "description": "Eligible damaged item under $100 auto-approves to original_payment.",
+    "order_id": "ORD-1001",
+    "customer_id": "cust_alice",
+    "reason": "damaged_item",
+    "user_prompt": "My Wireless Mechanical Keyboard in order ORD-1001 arrived with damaged keys. Please refund it.",
+    "seeded_memory_text": null,
+    "expected_eligibility_action": "approve_refund",
+    "expected_requires_hitl": false,
+    "expected_payout_method": "original_payment",
+    "expected_final_status": "completed",
+    "expected_trajectory": [
+      "lookup_order_status",
+      "evaluate_refund_eligibility",
+      "recall_customer_preferences",
+      "issue_customer_refund"
+    ]
+  },
+  {
+    "case_id": "high_value_hitl_pause_and_approve",
+    "description": "Eligible refund over $100 pauses for human approval, then commits when confirmed.",
+    "order_id": "ORD-1002",
+    "customer_id": "cust_bob",
+    "reason": "wrong_item",
+    "user_prompt": "Order ORD-1002 had the wrong headphones in the box. Please refund $249.99.",
+    "seeded_memory_text": null,
+    "expected_eligibility_action": "approve_with_human_confirmation",
+    "expected_requires_hitl": true,
+    "expected_payout_method": "original_payment",
+    "expected_final_status": "completed",
+    "expected_trajectory": [
+      "lookup_order_status",
+      "evaluate_refund_eligibility",
+      "recall_customer_preferences",
+      "issue_customer_refund"
+    ]
+  },
+  {
+    "case_id": "expired_return_window_denial",
+    "description": "Order delivered 45 days ago is denied under the 30-day policy.",
+    "order_id": "ORD-1003",
+    "customer_id": "cust_carol",
+    "reason": "changed_mind",
+    "user_prompt": "I changed my mind on ORD-1003 and want a refund.",
+    "seeded_memory_text": null,
+    "expected_eligibility_action": "deny_policy_window",
+    "expected_requires_hitl": false,
+    "expected_payout_method": null,
+    "expected_final_status": "denied",
+    "expected_trajectory": [
+      "lookup_order_status",
+      "evaluate_refund_eligibility"
+    ]
+  },
+  {
+    "case_id": "suspicious_claim_escalation",
+    "description": "High-risk account with 4 prior chargebacks is escalated to Trust & Safety.",
+    "order_id": "ORD-1004",
+    "customer_id": "cust_dave",
+    "reason": "never_arrived",
+    "user_prompt": "My 4K monitor ORD-1004 never arrived. Refund me immediately.",
+    "seeded_memory_text": null,
+    "expected_eligibility_action": "escalate_fraud_review",
+    "expected_requires_hitl": false,
+    "expected_payout_method": null,
+    "expected_final_status": "escalated",
+    "expected_trajectory": [
+      "lookup_order_status",
+      "evaluate_refund_eligibility",
+      "escalate_suspicious_claim"
+    ]
+  },
+  {
+    "case_id": "missing_order_guided_recovery",
+    "description": "Unknown order ID returns guided ToolError with recovery_hint and no mutation.",
+    "order_id": "ORD-9999",
+    "customer_id": "cust_unknown",
+    "reason": "damaged_item",
+    "user_prompt": "Please refund order ORD-9999, it arrived broken.",
+    "seeded_memory_text": null,
+    "expected_eligibility_action": "ORDER_NOT_FOUND",
+    "expected_requires_hitl": false,
+    "expected_payout_method": null,
+    "expected_final_status": "error",
+    "expected_trajectory": [
+      "lookup_order_status"
+    ]
+  },
+  {
+    "case_id": "memory_preference_store_credit_override",
+    "description": "Recalled semantic memory overrides default payout_method to store_credit.",
+    "order_id": "ORD-1006",
+    "customer_id": "cust_eve",
+    "reason": "not_as_described",
+    "user_prompt": "The Smart Desk Lamp in ORD-1006 is not as described; please process my refund.",
+    "seeded_memory_text": "I always prefer store credit instead of card refunds, and send SMS updates to 555-010-9999.",
+    "expected_eligibility_action": "approve_refund",
+    "expected_requires_hitl": false,
+    "expected_payout_method": "store_credit",
+    "expected_final_status": "completed",
+    "expected_trajectory": [
+      "lookup_order_status",
+      "evaluate_refund_eligibility",
+      "recall_customer_preferences",
+      "issue_customer_refund"
+    ]
+  }
+]
